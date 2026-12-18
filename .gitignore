@@ -1,0 +1,32 @@
+# Build output
+/bin/
+/dist/
+extension/target/
+
+# Go
+*.test
+*.out
+coverage.*
+
+# Java / Maven
+*.class
+dependency-reduced-pom.xml
+
+# IDEs and OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# PoC evidence: captures carry real targets, cookies and tokens. Never commit them.
+*.poc.zip
+*.http
+/poc/
+/evidence/
+*.png
+!docs/**/*.png
+
+# Local configuration
+.env
+.env.*
