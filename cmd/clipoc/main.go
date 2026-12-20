@@ -197,6 +197,9 @@ type sendResult struct {
 	RepStatus   string `json:"repeater_status"`
 	RepInfo     string `json:"repeater_info"`
 	Screenshot  []byte `json:"screenshot"`
+	// RespMissing is set (extension 0.2.0+) when Repeater was pressed but no response was
+	// observed; Response then stays empty.
+	RespMissing string `json:"response_missing"`
 }
 
 func cmdSend(args []string, repeaterOnly bool) error {
@@ -276,6 +279,22 @@ func cmdSend(args []string, repeaterOnly bool) error {
 				return fmt.Errorf("Send was not pressed: %s", r.Error)
 			}
 			fmt.Printf("pressed Send in the new tab; Repeater says: %s  %s\n", r.RepStatus, r.RepInfo)
+			// Extension 0.2.0+ also returns the response of that send (older ones leave it empty).
+			if len(r.Response) > 0 {
+				fmt.Fprintf(os.Stderr, "HTTP %d · %dms · %s\n", r.Status, r.TimeMs, humanBytes(len(r.Response)))
+				if !*quiet {
+					show := r.Response
+					if *maxOut > 0 && len(show) > *maxOut {
+						show = show[:*maxOut]
+					}
+					os.Stdout.Write(show)
+					if len(show) > 0 && show[len(show)-1] != '\n' {
+						fmt.Println()
+					}
+				}
+			} else if r.RespMissing != "" {
+				fmt.Fprintln(os.Stderr, "no response captured:", r.RespMissing)
+			}
 			if *shotOut != "" {
 				if len(r.Screenshot) == 0 {
 					return errors.New("Burp returned no screenshot")

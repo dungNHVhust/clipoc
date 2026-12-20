@@ -93,7 +93,7 @@ make cli                # → bin/clipoc
 export CLIPOC_TOKEN=<token from the clipoc tab>
 export CLIPOC_URL=http://127.0.0.1:8899      # the default
 clipoc health
-# ok — Burp Suite Professional 2026.6-48833 · clipoc extension 0.1.0
+# ok — Burp Suite Professional 2026.6-48833 · clipoc extension 0.2.0
 ```
 
 ## Usage
@@ -180,9 +180,9 @@ Every request must carry `X-Clipoc-Token`. Requests to send are passed as the ra
 
 | Endpoint | Query parameters | Response |
 |---|---|---|
-| `GET /health` | | `{ok, burp, extension}` |
+| `GET /health` | | `{ok, burp, extension, capabilities}` (`capabilities` has `repeater-response` from 0.2.0) |
 | `POST /send` | `host` `port` `https` `mode=auto\|http1\|http2` `repeater=<tab>` `organizer=<note>` | `{status, time_ms, service, http_version, request, response}`, or HTTP 502 when there is no response |
-| `POST /repeater` | `host` `port` `https` `name` `send=1` `wait_ms` `shot=1` `scale` | `{ok, service, clicked, repeater_status, repeater_info, screenshot}` |
+| `POST /repeater` | `host` `port` `https` `name` `send=1` `wait_ms` `shot=1` `scale` | `{ok, service, clicked, repeater_status, repeater_info, screenshot}` and, from 0.2.0 with `send=1`, `{status, time_ms, response, response_missing}`: the response of that very Repeater send (base64), or `response_missing` saying why there is none |
 | `GET /repeater/screenshot` | `tab=<title\|index>` `scale` | `image/png` |
 | `GET /history` | `contains` `limit≤500` `bodies=0\|1` | `{total, items:[{index, method, url, status, request, response}]}` |
 | `GET /debug/ui` | `match` `depth` | Burp's Swing component tree, as text |

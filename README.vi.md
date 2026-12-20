@@ -93,7 +93,7 @@ make cli                # → bin/clipoc
 export CLIPOC_TOKEN=<token trong tab clipoc>
 export CLIPOC_URL=http://127.0.0.1:8899      # giá trị mặc định
 clipoc health
-# ok — Burp Suite Professional 2026.6-48833 · clipoc extension 0.1.0
+# ok — Burp Suite Professional 2026.6-48833 · clipoc extension 0.2.0
 ```
 
 ## Cách dùng
@@ -182,7 +182,7 @@ Mọi request phải có header `X-Clipoc-Token`. Request cần gửi đi nằm 
 |---|---|---|
 | `GET /health` | | `{ok, burp, extension}` |
 | `POST /send` | `host` `port` `https` `mode=auto\|http1\|http2` `repeater=<tab>` `organizer=<ghi chú>` | `{status, time_ms, service, http_version, request, response}`, hoặc HTTP 502 khi không có response |
-| `POST /repeater` | `host` `port` `https` `name` `send=1` `wait_ms` `shot=1` `scale` | `{ok, service, clicked, repeater_status, repeater_info, screenshot}` |
+| `POST /repeater` | `host` `port` `https` `name` `send=1` `wait_ms` `shot=1` `scale` | `{ok, service, clicked, repeater_status, repeater_info, screenshot}`; từ 0.2.0 với `send=1` có thêm `{status, time_ms, response, response_missing}` (response của đúng lần Send đó, base64) |
 | `GET /repeater/screenshot` | `tab=<tên\|số thứ tự>` `scale` | `image/png` |
 | `GET /history` | `contains` `limit≤500` `bodies=0\|1` | `{total, items:[{index, method, url, status, request, response}]}` |
 | `GET /debug/ui` | `match` `depth` | Cây thành phần Swing của Burp, dạng văn bản |

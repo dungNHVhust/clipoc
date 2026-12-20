@@ -5,8 +5,14 @@ import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.HttpMode;
 import burp.api.montoya.http.HttpService;
+import burp.api.montoya.http.handler.HttpHandler;
+import burp.api.montoya.http.handler.HttpRequestToBeSent;
+import burp.api.montoya.http.handler.HttpResponseReceived;
+import burp.api.montoya.http.handler.RequestToBeSentAction;
+import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.core.ToolType;
 import burp.api.montoya.persistence.Preferences;
 import burp.api.montoya.proxy.ProxyHttpRequestResponse;
 
@@ -34,6 +40,9 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * clipoc: drive Burp from the command line. Exposes a token-protected local
@@ -41,6 +50,9 @@ import java.util.Locale;
  * file them in Organizer, and read Proxy history back out.
  */
 public class Clipoc implements BurpExtension {
+
+    /** Features a client can rely on, reported by /health (0.2.0: the response of a Repeater send). */
+    static final String CAPABILITIES = "[\"repeater-response\"]";
 
     // From the jar manifest (pom version), so a release build reports its tag.
     static final String VERSION = java.util.Objects.requireNonNullElse(
@@ -78,6 +90,7 @@ public class Clipoc implements BurpExtension {
         portField.setText(String.valueOf(port == null ? 8899 : port));
         tokenField.setText(token);
 
+        api.http().registerHttpHandler(new RepeaterTap());
         api.userInterface().registerSuiteTab("clipoc", buildUi());
         api.extension().registerUnloadingHandler(this::stop);
         restart();
@@ -134,7 +147,8 @@ public class Clipoc implements BurpExtension {
             case "GET /health" -> MiniHttp.Response.json(200, Json.obj(
                     "ok", "true",
                     "burp", Json.str(api.burpSuite().version().toString()),
-                    "extension", Json.str(VERSION)));
+                    "extension", Json.str(VERSION),
+                    "capabilities", CAPABILITIES));
             case "POST /send" -> send(r);
             case "POST /repeater" -> repeater(r);
             case "GET /history" -> history(r);
@@ -280,6 +294,21 @@ public class Clipoc implements BurpExtension {
         }
         Component tabPanel = panel;
         String[] start = new String[1];
+        // Arm the tap just before the click: the next REPEATER request to this service with this
+        // method/path/body is the one we pressed Send for. Only one send is armed at a time.
+        tapLock.lock();
+        try {
+            return repeaterSend(r, svc, req, tabPanel, start);
+        } finally {
+            tap = null;
+            tapLock.unlock();
+        }
+    }
+
+    private MiniHttp.Response repeaterSend(MiniHttp.Request r, HttpService svc, HttpRequest req,
+                                           Component tabPanel, String[] start) throws Exception {
+        Tap armed = new Tap(req);
+        tap = armed;
         onEdt(() -> {
             start[0] = Ui.text(Ui.byName(tabPanel, "repeaterStatusLabel"));
             Ui.click(Ui.byName(tabPanel, "repeaterSendButton"));
@@ -303,6 +332,9 @@ public class Clipoc implements BurpExtension {
             }
             if (sawBusy || (statusText != null && !statusText.equals(start[0]))) break;
         }
+        // The response normally arrived before the status label changed; give a slow one the rest of wait_ms.
+        long left = Math.max(500, deadline - System.currentTimeMillis());
+        armed.done.await(left, TimeUnit.MILLISECONDS);
         String[] extra = new String[1];
         onEdt(() -> extra[0] = Ui.text(Ui.byName(tabPanel, "repeaterAdditionalDataLabel")));
         String shot = "null";
@@ -311,11 +343,86 @@ public class Clipoc implements BurpExtension {
             Thread.sleep(400);
             shot = Json.b64(Shot.png(tabPanel, scale(r)));
         }
+        String why = armed.response != null ? "" : armed.why();
         return MiniHttp.Response.json(200, Json.obj("ok", "true", "clicked", "true",
                 "service", Json.str(svc.toString()),
                 "repeater_status", Json.str(statusText),
                 "repeater_info", Json.str(extra[0]),
+                "status", armed.response != null ? Integer.toString(armed.status) : "null",
+                "time_ms", armed.response != null ? Long.toString(armed.ms) : "null",
+                "response", armed.response != null ? Json.b64(armed.response) : "null",
+                "response_missing", why.isEmpty() ? "null" : Json.str(why),
                 "screenshot", shot));
+    }
+
+    // ------------------------------------------------------- repeater response tap
+
+    private final ReentrantLock tapLock = new ReentrantLock();
+    private volatile Tap tap;
+
+    /**
+     * One armed Repeater send. The request handler claims the matching request (by Burp's message
+     * id) and the response handler stores its response. Matching is by tool, service, method, path
+     * and body size rather than a marker header: a header added to the tab would show up in the
+     * Request pane of the screenshot, which is the proof.
+     */
+    private static final class Tap {
+        final String host, method, path;
+        final int port, bodyLen;
+        final boolean secure;
+        final CountDownLatch done = new CountDownLatch(1);
+        volatile int messageId = -1;
+        volatile long t0;
+        volatile byte[] response;
+        volatile int status;
+        volatile long ms;
+
+        Tap(HttpRequest req) {
+            HttpService s = req.httpService();
+            host = s.host().toLowerCase(Locale.ROOT);
+            port = s.port();
+            secure = s.secure();
+            method = req.method();
+            path = req.path();
+            bodyLen = req.body().length();
+        }
+
+        boolean matches(HttpRequest q) {
+            HttpService s = q.httpService();
+            return s.host().equalsIgnoreCase(host) && s.port() == port && s.secure() == secure
+                    && q.method().equals(method) && q.path().equals(path) && q.body().length() == bodyLen;
+        }
+
+        String why() {
+            return messageId < 0
+                    ? "Burp did not report a Repeater request matching the one sent (the click may have done nothing)"
+                    : "the target did not answer within wait_ms";
+        }
+    }
+
+    /** Observes Repeater traffic only; never changes a request or a response. */
+    private final class RepeaterTap implements HttpHandler {
+        @Override
+        public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent request) {
+            Tap t = tap;
+            if (t != null && t.messageId < 0 && request.toolSource().isFromTool(ToolType.REPEATER) && t.matches(request)) {
+                t.t0 = System.nanoTime();
+                t.messageId = request.messageId();
+            }
+            return RequestToBeSentAction.continueWith(request);
+        }
+
+        @Override
+        public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived response) {
+            Tap t = tap;
+            if (t != null && t.messageId == response.messageId() && t.response == null) {
+                t.ms = (System.nanoTime() - t.t0) / 1_000_000;
+                t.status = response.statusCode();
+                t.response = response.toByteArray().getBytes();
+                t.done.countDown();
+            }
+            return ResponseReceivedAction.continueWith(response);
+        }
     }
 
     /** PNG of a Repeater tab's request/response panes: the selected tab, or ?tab=title|index. */
