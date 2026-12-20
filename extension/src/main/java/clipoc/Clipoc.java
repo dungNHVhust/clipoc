@@ -276,7 +276,8 @@ public class Clipoc implements BurpExtension {
             return clickFail(svc, "Repeater's tab bar (secondarySuiteTabBar) was not found");
         }
         Component panel = null;
-        for (int i = 0; i < 100 && panel == null; i++) {
+        // Up to 15 s: the first Repeater tab after Burp starts can take several seconds to build.
+        for (int i = 0; i < 300 && panel == null; i++) {
             Thread.sleep(50);
             Component[] got = new Component[1];
             onEdt(() -> {
