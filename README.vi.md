@@ -180,7 +180,7 @@ Mọi request phải có header `X-Clipoc-Token`. Request cần gửi đi nằm 
 
 | Endpoint | Tham số query | Kết quả |
 |---|---|---|
-| `GET /health` | | `{ok, burp, extension}` |
+| `GET /health` | | `{ok, burp, extension, capabilities}` |
 | `POST /send` | `host` `port` `https` `mode=auto\|http1\|http2` `repeater=<tab>` `organizer=<ghi chú>` | `{status, time_ms, service, http_version, request, response}`, hoặc HTTP 502 khi không có response |
 | `POST /repeater` | `host` `port` `https` `name` `send=1` `wait_ms` `shot=1` `scale` | `{ok, service, clicked, repeater_status, repeater_info, screenshot}`; từ 0.2.0 với `send=1` có thêm `{status, time_ms, response, response_missing}` (response của đúng lần Send đó, base64) |
 | `GET /repeater/screenshot` | `tab=<tên\|số thứ tự>` `scale` | `image/png` |
